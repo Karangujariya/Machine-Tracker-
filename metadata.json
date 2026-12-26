@@ -1,0 +1,7 @@
+{
+  "name": "Adrino Construction - Master Machinery",
+  "description": "Industrial equipment maintenance schedules, real-time performance analytics, machinery rentals, and operator tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+

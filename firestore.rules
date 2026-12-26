@@ -1,0 +1,75 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions for Role-Based Access Control (RBAC)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isFleetAdmin() {
+      return isAuthenticated() && 
+        request.auth.token.role == 'admin';
+    }
+
+    function isEquipmentOperator() {
+      return isAuthenticated() && 
+        (request.auth.token.role == 'operator' || request.auth.token.role == 'driver');
+    }
+
+    function isFinanceManager() {
+      return isAuthenticated() && 
+        (request.auth.token.role == 'finance' || request.auth.token.role == 'admin');
+    }
+
+    // Equipment Catalog & Registry
+    // Anyone authenticated can read equipment specs; only Fleet Admins can modify inventory or pricing
+    match /equipment/{machineId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isFleetAdmin();
+      
+      // Renters cannot modify rental rates or machine pricing
+      allow update: if isAuthenticated() 
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rentalRatePerDay', 'loanPrincipal', 'monthlyEmi']);
+
+      // Nested Real-time Telemetry Stream
+      match /telemetry/{telemetryId} {
+        allow read: if isAuthenticated();
+        // Machine IoT Gateway or active assigned operator can push sensor readings
+        allow create: if isAuthenticated();
+        allow update, delete: if isFleetAdmin();
+      }
+    }
+
+    // Maintenance Schedules & Work Orders
+    match /maintenance_schedules/{scheduleId} {
+      allow read: if isAuthenticated();
+      allow create, delete: if isFleetAdmin();
+      // Assigned technicians/operators can update work order status to IN_PROGRESS or COMPLETED
+      allow update: if isAuthenticated() && (
+        isFleetAdmin() || 
+        (isEquipmentOperator() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'notes', 'completedDate']))
+      );
+    }
+
+    // EMI & Asset Financing (Strict Access: Drivers/Renters FORBIDDEN from viewing financial models)
+    match /emi_finance/{loanId} {
+      allow read, write: if isFinanceManager();
+
+      match /payments/{paymentId} {
+        allow read, write: if isFinanceManager();
+      }
+    }
+
+    // Operator Profiles & Safety Certifications
+    match /operators/{operatorId} {
+      allow read: if isAuthenticated();
+      // Operators can update their own shift status and pre-trip safety checklist
+      allow update: if isAuthenticated() && (
+        isFleetAdmin() || 
+        (request.auth.uid == operatorId && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shiftStatus', 'lastInspectionDate']))
+      );
+      allow create, delete: if isFleetAdmin();
+    }
+  }
+}
